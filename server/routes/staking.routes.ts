@@ -35,31 +35,39 @@ export default function registerStakingRoutes(app: Express) {
       const stakeDuration = validatedData.duration;
       const stakeApy = parseFloat(validatedData.apy);
 
-      const requestedType = (validatedData as any).type === "flexible" ? "flexible" : "fixed";
+      const requestedType = validatedData.type === "flexible" ? "flexible" : "fixed";
 
-      const { data: product } = await supabaseAdmin
+      // Match an enabled plan by duration + type + APY. This used .single(),
+      // which returned null when no plan matched OR when two plans shared a
+      // duration — and a null product skipped every check below, letting the
+      // client choose its own APY and amount limits.
+      const { data: candidates, error: productError } = await supabaseAdmin
         .from("staking_products")
         .select("*")
         .eq("duration", stakeDuration)
         .eq("type", requestedType)
-        .eq("is_enabled", true)
-        .single();
+        .eq("is_enabled", true);
 
-      if (product) {
-        // Validate APY matches the product
-        const productApy = parseFloat(product.apy);
-        if (Math.abs(stakeApy - productApy) > 0.01) {
-          return res.status(400).json({ message: "Invalid APY for the selected staking plan" });
-        }
-        // Validate amount within product limits
-        const minAmount = parseFloat(product.min_amount);
-        const maxAmount = parseFloat(product.max_amount);
-        if (stakeAmount < minAmount) {
-          return res.status(400).json({ message: `Minimum staking amount for this product is ${minAmount} USDT` });
-        }
-        if (stakeAmount > maxAmount) {
-          return res.status(400).json({ message: `Maximum staking amount for this product is ${maxAmount} USDT` });
-        }
+      if (productError) {
+        return res.status(500).json({ message: "Failed to verify staking plan" });
+      }
+      if (!candidates || candidates.length === 0) {
+        return res.status(400).json({ message: "This staking plan is not available" });
+      }
+
+      const product = candidates.find((p: any) => Math.abs(stakeApy - parseFloat(p.apy)) <= 0.01);
+      if (!product) {
+        return res.status(400).json({ message: "Invalid APY for the selected staking plan" });
+      }
+
+      // Validate amount within product limits
+      const minAmount = parseFloat(product.min_amount);
+      const maxAmount = parseFloat(product.max_amount);
+      if (stakeAmount < minAmount) {
+        return res.status(400).json({ message: `Minimum staking amount for this product is ${minAmount} USDT` });
+      }
+      if (stakeAmount > maxAmount) {
+        return res.status(400).json({ message: `Maximum staking amount for this product is ${maxAmount} USDT` });
       }
 
       // Enforce participant cap (if set) BEFORE any funds are moved, so a race
@@ -117,7 +125,8 @@ export default function registerStakingRoutes(app: Express) {
 
       const startDate = new Date();
       const endDate = new Date(startDate.getTime() + validatedData.duration * 24 * 60 * 60 * 1000);
-      const positionStatus = product && product.requires_approval ? "pending_approval" : validatedData.status;
+      // Status is decided here, never taken from the client.
+      const positionStatus = product.requires_approval ? "pending_approval" : "active";
 
       const { data: position, error: positionError } = await supabaseAdmin
         .from("staking_positions")

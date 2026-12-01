@@ -275,20 +275,38 @@ export const insertFutureTradeSchema = createInsertSchema(futuresTrades).omit({
   tradeIntervals: true,
 });
 
+// Numeric fields arrive as strings from inputs but as JSON numbers when copied
+// from /api/staking-products (Postgres numeric -> JSON number, e.g. apy: 0.6).
+// Requiring z.string() made every stake fail with "Invalid staking data".
+// Accept both, normalise to a plain decimal string, and reject NaN/negatives.
+const decimalInput = (opts: { positive: boolean }) =>
+  z
+    .union([z.string(), z.number()])
+    .transform((v) => String(v).trim())
+    .refine(
+      (v) => /^(\d+\.?\d*|\.\d+)$/.test(v) && Number.isFinite(Number(v)) && (opts.positive ? Number(v) > 0 : Number(v) >= 0),
+      { message: opts.positive ? "Must be a positive number" : "Must be a non-negative number" },
+    )
+    .transform((v) => (v.startsWith(".") ? "0" + v : v.endsWith(".") ? v.slice(0, -1) : v));
+
 export const insertStakingPositionSchema = z.object({
-  symbol: z.string(),
-  amount: z.string(),
-  apy: z.string(),
-  duration: z.number(),
-  endDate: z.string(), // Frontend sends this
-  status: z.string(),
+  symbol: z.string().min(1),
+  amount: decimalInput({ positive: true }),
+  apy: decimalInput({ positive: false }),
+  duration: z.coerce.number().int().positive(),
+  // Previously stripped by Zod, so flexible stakes were always saved as fixed.
+  type: z.enum(["fixed", "flexible"]).optional().default("fixed"),
+  // Sent by older clients; the server computes end date and status itself.
+  endDate: z.string().optional(),
+  status: z.string().optional(),
 }).transform((data) => ({
   symbol: data.symbol,
   amount: data.amount,
   apy: data.apy,
   duration: data.duration,
+  type: data.type,
   end_date: data.endDate, // Transform to database field name
-  status: data.status,
+  status: "active",
   userId: undefined, // Add this so the server can override it
 }));
 
