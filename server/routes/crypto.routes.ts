@@ -2,6 +2,8 @@ import type { Express } from "express";
 import { requireAuth, requireAdmin, supabaseAdmin } from "./middleware";
 import LiveCryptoService from "../services/live-crypto-service";
 import { redisGetJSON, redisSetJSON, isRedisConnected, REDIS_KEYS } from "../utils/redis";
+import axios from "axios";
+import { marketDataHttpsAgent } from "../utils/resilient-dns";
 
 // In-memory cache for crypto prices (fallback when Redis unavailable)
 let pricesCache: any = null;
@@ -347,9 +349,13 @@ export default function registerCryptoRoutes(app: Express) {
         try {
           const mexcInterval = MEXC_INTERVALS[interval] || interval;
           const mexcUrl = `https://api.mexc.com/api/v3/klines?symbol=${symbol}USDT&interval=${mexcInterval}&limit=${limit}`;
-          const mexcRes = await fetch(mexcUrl);
-          if (mexcRes.ok) {
-            const raw = await mexcRes.json();
+          const mexcRes = await axios.get(mexcUrl, {
+            timeout: 10000,
+            httpsAgent: marketDataHttpsAgent,
+            validateStatus: () => true,
+          });
+          if (mexcRes.status >= 200 && mexcRes.status < 300) {
+            const raw = mexcRes.data;
             if (Array.isArray(raw) && raw.length > 0) {
               candles = raw.map((k: any[]) => ({
                 time: k[0],

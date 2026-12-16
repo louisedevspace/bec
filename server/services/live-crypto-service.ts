@@ -1,6 +1,7 @@
 import axios from 'axios';
 import supabase from '../supabaseClient';
 import { redisGetJSON, redisSetJSON, isRedisConnected, REDIS_KEYS } from '../utils/redis';
+import { marketDataHttpsAgent } from '../utils/resilient-dns';
 
 // In-memory cache for prices when database is unavailable
 let inMemoryPriceCache: CryptoPriceData[] = [];
@@ -227,6 +228,7 @@ class LiveCryptoService {
       `https://api.mexc.com/api/v3/ticker/24hr`,
       {
         timeout: 10000,
+        httpsAgent: marketDataHttpsAgent,
         headers: {
           'Accept': 'application/json',
           'User-Agent': 'Becxus/1.0'

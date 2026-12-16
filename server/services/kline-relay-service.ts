@@ -1,4 +1,6 @@
 import { WebSocket } from 'ws';
+import axios from 'axios';
+import { marketDataHttpsAgent } from '../utils/resilient-dns';
 
 // Server-side fallback for live kline data — mirrors the existing MEXC price
 // pipeline (live-crypto-service.ts) so browsers that can't reach Binance
@@ -51,13 +53,15 @@ async function fetchLatestKline(symbol: string, interval: string): Promise<Relay
   try {
     const mexcInterval = RELAY_INTERVALS[interval] || interval;
     const url = `https://api.mexc.com/api/v3/klines?symbol=${symbol.toUpperCase()}USDT&interval=${mexcInterval}&limit=2`;
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 5000);
-    const res = await fetch(url, { headers: { Accept: 'application/json' }, signal: controller.signal });
-    clearTimeout(timer);
-    if (!res.ok) return null;
+    const res = await axios.get(url, {
+      timeout: 5000,
+      httpsAgent: marketDataHttpsAgent,
+      headers: { Accept: 'application/json' },
+      validateStatus: () => true,
+    });
+    if (res.status < 200 || res.status >= 300) return null;
 
-    const rows = await res.json();
+    const rows = res.data;
     if (!Array.isArray(rows) || rows.length === 0) return null;
     const last = rows[rows.length - 1];
 
