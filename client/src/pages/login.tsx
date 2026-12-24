@@ -12,6 +12,10 @@ import { Eye, EyeOff, AlertCircle, CheckCircle, ArrowLeft, Mail, Sparkles } from
 
 type Mode = 'login' | 'forgot-password' | 'magic-link';
 
+// Must match Supabase → Authentication → Sign In / Providers → Email →
+// "Email OTP Length" (currently 8). Keep it even: the slots are split in two halves.
+const EMAIL_OTP_LENGTH = 8;
+
 export default function LoginPage() {
   const exchangeName = useExchangeName();
   const [mode, setMode] = useState<Mode>('login');
@@ -481,28 +485,28 @@ export default function LoginPage() {
             </div>
             <h2 className="text-2xl md:text-3xl font-bold mb-1 text-foreground tracking-tight">Check Your Email</h2>
             <p className="text-muted-foreground text-sm text-center">
-              We sent a 6-digit code to{' '}
+              We sent a {EMAIL_OTP_LENGTH}-digit code to{' '}
               <span className="text-primary">{magicLinkEmail}</span>
             </p>
           </div>
 
           <div className="flex justify-center w-full">
             <InputOTP
-              maxLength={6}
+              maxLength={EMAIL_OTP_LENGTH}
               pattern={REGEXP_ONLY_DIGITS}
               value={otpCode}
               onChange={(value) => setOtpCode(value)}
             >
               <InputOTPGroup className="gap-1 sm:gap-2">
-                <InputOTPSlot index={0} className="w-10 h-12 sm:w-12 sm:h-14 text-base sm:text-lg font-semibold bg-background border-border text-foreground rounded-lg" />
-                <InputOTPSlot index={1} className="w-10 h-12 sm:w-12 sm:h-14 text-base sm:text-lg font-semibold bg-background border-border text-foreground rounded-lg" />
-                <InputOTPSlot index={2} className="w-10 h-12 sm:w-12 sm:h-14 text-base sm:text-lg font-semibold bg-background border-border text-foreground rounded-lg" />
+                {Array.from({ length: EMAIL_OTP_LENGTH / 2 }, (_, i) => (
+                  <InputOTPSlot key={i} index={i} className="w-8 h-11 sm:w-11 sm:h-14 text-base sm:text-lg font-semibold bg-background border-border text-foreground rounded-lg" />
+                ))}
               </InputOTPGroup>
               <div className="flex items-center justify-center w-3 sm:w-4 text-muted-foreground">-</div>
               <InputOTPGroup className="gap-1 sm:gap-2">
-                <InputOTPSlot index={3} className="w-10 h-12 sm:w-12 sm:h-14 text-base sm:text-lg font-semibold bg-background border-border text-foreground rounded-lg" />
-                <InputOTPSlot index={4} className="w-10 h-12 sm:w-12 sm:h-14 text-base sm:text-lg font-semibold bg-background border-border text-foreground rounded-lg" />
-                <InputOTPSlot index={5} className="w-10 h-12 sm:w-12 sm:h-14 text-base sm:text-lg font-semibold bg-background border-border text-foreground rounded-lg" />
+                {Array.from({ length: EMAIL_OTP_LENGTH / 2 }, (_, i) => (
+                  <InputOTPSlot key={i} index={EMAIL_OTP_LENGTH / 2 + i} className="w-8 h-11 sm:w-11 sm:h-14 text-base sm:text-lg font-semibold bg-background border-border text-foreground rounded-lg" />
+                ))}
               </InputOTPGroup>
             </InputOTP>
           </div>
@@ -524,7 +528,7 @@ export default function LoginPage() {
           <Button
             type="submit"
             className="w-full font-semibold"
-            disabled={loading || otpCode.length !== 6}
+            disabled={loading || otpCode.length !== EMAIL_OTP_LENGTH}
           >
             {loading ? 'Verifying...' : 'Verify Code'}
           </Button>
