@@ -395,42 +395,9 @@ export function getUserAgent(req: any): string {
 
 // ==================== PASSWORD POLICY ====================
 
-/**
- * SECURITY FIX M4: Validate password against policy requirements
- */
-export function validatePasswordPolicy(password: string): { valid: boolean; message: string } {
-  // Minimum 8 characters
-  if (!password || password.length < 8) {
-    return { valid: false, message: 'Password must be at least 8 characters long' };
-  }
-
-  // Maximum 128 characters
-  if (password.length > 128) {
-    return { valid: false, message: 'Password must not exceed 128 characters' };
-  }
-
-  // At least one uppercase letter
-  if (!/[A-Z]/.test(password)) {
-    return { valid: false, message: 'Password must contain at least one uppercase letter' };
-  }
-
-  // At least one lowercase letter
-  if (!/[a-z]/.test(password)) {
-    return { valid: false, message: 'Password must contain at least one lowercase letter' };
-  }
-
-  // At least one digit
-  if (!/\d/.test(password)) {
-    return { valid: false, message: 'Password must contain at least one digit' };
-  }
-
-  // At least one special character
-  if (!/[!@#$%^&*()_+\-=\[\]{};':"\\|,.<>\/?]/.test(password)) {
-    return { valid: false, message: 'Password must contain at least one special character' };
-  }
-
-  return { valid: true, message: 'Password is valid' };
-}
+// SECURITY FIX M4: password policy now lives in shared/password-policy.ts so
+// the signup and reset pages use the same rule as the server.
+export { validatePasswordPolicy } from '../../shared/password-policy';
 
 // ==================== RATE LIMITING ====================
 

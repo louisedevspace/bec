@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { validatePasswordPolicy, PASSWORD_MIN_LENGTH } from '@shared/password-policy';
 import { supabase } from '../lib/supabaseClient';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -23,8 +24,9 @@ export default function ResetPasswordPage() {
       setError('Passwords do not match');
       return;
     }
-    if (password.length < 6) {
-      setError('Password must be at least 6 characters');
+    const passwordCheck = validatePasswordPolicy(password);
+    if (!passwordCheck.valid) {
+      setError(passwordCheck.message);
       return;
     }
     setLoading(true);
@@ -63,7 +65,7 @@ export default function ResetPasswordPage() {
                 <Input
                   id="new-password"
                   type={showPassword ? 'text' : 'password'}
-                  placeholder="Enter new password (min 6 characters)"
+                  placeholder={`Enter new password (min ${PASSWORD_MIN_LENGTH} characters)`}
                   value={password}
                   onChange={e => setPassword(e.target.value)}
                   required

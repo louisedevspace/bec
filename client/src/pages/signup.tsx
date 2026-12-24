@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { validatePasswordPolicy, PASSWORD_RULES_TEXT } from '@shared/password-policy';
 import { useLocation } from 'wouter';
 import { supabase } from '../lib/supabaseClient';
 import { config } from '../lib/config';
@@ -39,9 +40,14 @@ export default function SignupPage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setLoading(true);
     setError(null);
     setSuccess(null);
+    const passwordCheck = validatePasswordPolicy(password);
+    if (!passwordCheck.valid) {
+      setError(passwordCheck.message);
+      return;
+    }
+    setLoading(true);
     try {
       // 1. Register with Supabase Auth
       const { data, error: signUpError } = await supabase.auth.signUp({
@@ -120,6 +126,7 @@ export default function SignupPage() {
               {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
             </button>
           </div>
+          <p className="text-xs text-muted-foreground mt-1.5">{PASSWORD_RULES_TEXT}</p>
         </div>
 
         {error && (
