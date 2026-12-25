@@ -14,6 +14,7 @@ import { FutureTradeTimerModal } from '@/components/modals/future-trade-timer-mo
 import { formatUsdNumber } from '@/utils/format-utils';
 import { CryptoIcon } from '@/components/crypto/crypto-icon';
 import { MarketStatsBar } from '@/components/trading/market-stats-bar';
+import { getDefaultProfitRatio } from '@shared/futures-pnl';
 
 interface FuturesTrade {
   id: number;
@@ -49,6 +50,7 @@ interface TimeLimitConfig {
   duration: number;
   minAmount: number;
   isActive: boolean;
+  profitRatio?: number;
 }
 
 interface TimeLimitsResponse {
@@ -57,14 +59,15 @@ interface TimeLimitsResponse {
   enabled: boolean;
 }
 
+// PNL % per duration comes from the admin config (/api/futures-time-limits).
 const durationOptions = [
-  { value: 60, label: '60 Sec', profitRatio: 30 },
-  { value: 120, label: '120 Sec', profitRatio: 40 },
-  { value: 180, label: '180 Sec', profitRatio: 50 },
-  { value: 240, label: '240 Sec', profitRatio: 60 },
-  { value: 360, label: '360 Sec', profitRatio: 70 },
-  { value: 480, label: '480 Sec', profitRatio: 80 },
-  { value: 600, label: '600 Sec', profitRatio: 100 },
+  { value: 60, label: '60 Sec' },
+  { value: 120, label: '120 Sec' },
+  { value: 180, label: '180 Sec' },
+  { value: 240, label: '240 Sec' },
+  { value: 360, label: '360 Sec' },
+  { value: 480, label: '480 Sec' },
+  { value: 600, label: '600 Sec' },
 ];
 
 export default function FuturesPage() {
@@ -109,8 +112,12 @@ export default function FuturesPage() {
   const livePrice = getPriceBySymbol(baseAsset);
   const currentPrice = livePrice ? parseFloat(livePrice.price) : 0;
 
-  const selectedDuration = durationOptions.find(d => d.value === duration);
-  const profitRatio = selectedDuration?.profitRatio || 30;
+  const getProfitRatio = (durationValue: number) => {
+    const limitForDuration = timeLimitsConfig?.limits.find(l => l.duration === durationValue);
+    return limitForDuration?.profitRatio ?? getDefaultProfitRatio(durationValue);
+  };
+
+  const profitRatio = getProfitRatio(duration);
 
   const getEffectiveMinimum = (durationValue: number) => {
     if (!timeLimitsConfig?.enabled) return timeLimitsConfig?.defaultMinAmount ?? 50;
@@ -313,6 +320,8 @@ export default function FuturesPage() {
 
       if (!response.ok) {
         const errorData = await response.json();
+        // Admin changed the PNL % since this page loaded: show the new one.
+        if (errorData.code === 'PROFIT_RATIO_CHANGED') fetchTimeLimits();
         throw new Error(errorData.message || 'Failed to submit trade');
       }
 
@@ -323,7 +332,7 @@ export default function FuturesPage() {
         symbol: currentPair, side, amount: tradeAmount.toString(),
         price: currentPrice.toString(), duration,
         currentPrice: currentPrice.toString(),
-        profit_ratio: profitRatio,
+        profit_ratio: responseData.trade?.profit_ratio ?? profitRatio,
       });
       setShowTimerModal(true);
       handleTradeSubmitted();
@@ -496,6 +505,7 @@ export default function FuturesPage() {
                             disabled={!isActive} className={!isActive ? 'opacity-50 cursor-not-allowed' : ''}>
                             <span className="flex items-center justify-between w-full gap-2">
                               <span>{option.label}</span>
+                              <span className="text-[10px] text-buy tabular-nums">{getProfitRatio(option.value)}%</span>
                               {timeLimitsConfig?.enabled && (
                                 <span className="text-[10px] text-muted-foreground tabular-nums">min ${minForDuration}</span>
                               )}

@@ -5,6 +5,7 @@ import LiveCryptoService from "../services/live-crypto-service";
 import { logFinancialOperation, getClientIP, getUserAgent } from "../utils/security";
 import { syncManager } from "../sync-manager";
 import { futuresTimeLimitsService, FuturesTimeLimitsConfig } from "../services/futures-time-limits.service";
+import { isValidProfitRatio, PROFIT_RATIO_MIN, PROFIT_RATIO_MAX } from "../../shared/futures-pnl";
 
 export default function registerFuturesRoutes(app: Express) {
   // ─── Admin Futures Time Limits Routes ───────────────────────────────────────
@@ -48,6 +49,12 @@ export default function registerFuturesRoutes(app: Express) {
         if (typeof limit.isActive !== "boolean") {
           return res.status(400).json({
             message: `Invalid isActive for duration ${limit.duration}. Must be a boolean.`,
+          });
+        }
+        // Missing profitRatio falls back to the default for the duration.
+        if (limit.profitRatio !== undefined && !isValidProfitRatio(limit.profitRatio)) {
+          return res.status(400).json({
+            message: `Invalid PNL % for duration ${limit.duration}. Must be a whole number from ${PROFIT_RATIO_MIN} to ${PROFIT_RATIO_MAX}.`,
           });
         }
       }
@@ -326,7 +333,7 @@ export default function registerFuturesRoutes(app: Express) {
       const ipAddress = getClientIP(req);
       const userAgent = getUserAgent(req);
 
-      if (!symbol || !side || !amount || !duration || !profitRatio) {
+      if (!symbol || !side || !amount || !duration) {
         return res.status(400).json({ message: "All fields are required" });
       }
 
@@ -345,14 +352,22 @@ export default function registerFuturesRoutes(app: Express) {
         return res.status(400).json({ message: "Invalid duration" });
       }
 
-      const validProfitRatios = [30, 40, 50, 60, 70, 80, 100];
-      if (!validProfitRatios.includes(parseInt(profitRatio))) {
-        return res.status(400).json({ message: "Invalid profit ratio" });
+      const parsedAmount = parseFloat(amount);
+      const parsedDuration = parseInt(duration);
+
+      // The PNL % comes from the admin config, never from the client. The
+      // client sends the % it showed the user; if the admin changed it since,
+      // refuse so the user sees the new % before trading.
+      const configuredProfitRatio = await futuresTimeLimitsService.getProfitRatioForDurationAsync(parsedDuration);
+      if (profitRatio !== undefined && profitRatio !== null && Number(profitRatio) !== configuredProfitRatio) {
+        return res.status(409).json({
+          message: `The PNL for ${parsedDuration}s is now ${configuredProfitRatio}%. Check it and place the trade again.`,
+          code: 'PROFIT_RATIO_CHANGED',
+          profitRatio: configuredProfitRatio,
+        });
       }
 
       // Check time-based minimum amount
-      const parsedAmount = parseFloat(amount);
-      const parsedDuration = parseInt(duration);
       // IMPORTANT: Use async getConfigAsync() to ensure we get the latest config from Redis
       const timeLimitsConfig = await futuresTimeLimitsService.getConfigAsync();
 
@@ -398,7 +413,7 @@ export default function registerFuturesRoutes(app: Express) {
           action: 'CREATE',
           amount: parseFloat(amount),
           symbol,
-          details: { side, duration, profitRatio, reason: 'insufficient_balance' },
+          details: { side, duration, profitRatio: configuredProfitRatio, reason: 'insufficient_balance' },
           ipAddress,
           userAgent,
           status: 'failure',
@@ -427,7 +442,7 @@ export default function registerFuturesRoutes(app: Express) {
         side,
         amount: parseFloat(amount),
         duration: parseInt(duration),
-        profit_ratio: parseInt(profitRatio),
+        profit_ratio: configuredProfitRatio,
         entry_price: currentPrice,
         expires_at: expiresAt.toISOString(),
         status: "pending",
@@ -446,7 +461,7 @@ export default function registerFuturesRoutes(app: Express) {
           action: 'CREATE',
           amount: parseFloat(amount),
           symbol,
-          details: { side, duration, profitRatio },
+          details: { side, duration, profitRatio: configuredProfitRatio },
           ipAddress,
           userAgent,
           status: 'failure',
@@ -468,7 +483,7 @@ export default function registerFuturesRoutes(app: Express) {
         resourceId: data?.id,
         amount: parseFloat(amount),
         symbol,
-        details: { side, duration, profitRatio },
+        details: { side, duration, profitRatio: configuredProfitRatio },
         ipAddress,
         userAgent,
         status: 'success',

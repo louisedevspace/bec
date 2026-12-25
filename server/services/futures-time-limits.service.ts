@@ -1,4 +1,5 @@
 import { redisGetJSON, redisSetJSON } from "../utils/redis";
+import { getDefaultProfitRatio, isValidProfitRatio } from "../../shared/futures-pnl";
 
 // ─── Futures Time Limits Types ──────────────────────────────────────────────
 
@@ -6,6 +7,7 @@ export interface FuturesTimeLimit {
   duration: number;      // in seconds (e.g., 60, 120, 180...)
   minAmount: number;     // minimum trade amount in USDT
   isActive: boolean;     // whether this duration is available for trading
+  profitRatio: number;   // PNL % for this duration (whole number, 1–100)
 }
 
 export interface FuturesTimeLimitsConfig {
@@ -22,17 +24,31 @@ const REDIS_KEY = "config:futures-time-limits";
 
 const DEFAULT_CONFIG: FuturesTimeLimitsConfig = {
   limits: [
-    { duration: 60, minAmount: 10, isActive: true },
-    { duration: 120, minAmount: 25, isActive: true },
-    { duration: 180, minAmount: 50, isActive: true },
-    { duration: 240, minAmount: 75, isActive: true },
-    { duration: 360, minAmount: 100, isActive: true },
-    { duration: 480, minAmount: 150, isActive: true },
-    { duration: 600, minAmount: 200, isActive: true },
+    { duration: 60, minAmount: 10, isActive: true, profitRatio: 30 },
+    { duration: 120, minAmount: 25, isActive: true, profitRatio: 40 },
+    { duration: 180, minAmount: 50, isActive: true, profitRatio: 50 },
+    { duration: 240, minAmount: 75, isActive: true, profitRatio: 60 },
+    { duration: 360, minAmount: 100, isActive: true, profitRatio: 70 },
+    { duration: 480, minAmount: 150, isActive: true, profitRatio: 80 },
+    { duration: 600, minAmount: 200, isActive: true, profitRatio: 100 },
   ],
   defaultMinAmount: 50,
   enabled: true,
 };
+
+/**
+ * Configs saved before the PNL % became configurable have no profitRatio on
+ * their limits: fill those in with the old fixed ratio for that duration.
+ */
+function withProfitRatios(config: FuturesTimeLimitsConfig): FuturesTimeLimitsConfig {
+  return {
+    ...config,
+    limits: (config.limits || []).map((l) => ({
+      ...l,
+      profitRatio: isValidProfitRatio(l.profitRatio) ? l.profitRatio : getDefaultProfitRatio(l.duration),
+    })),
+  };
+}
 
 // ─── Futures Time Limits Service ────────────────────────────────────────────
 
@@ -70,8 +86,8 @@ class FuturesTimeLimitsService {
     try {
       const cached = await redisGetJSON<FuturesTimeLimitsConfig>(REDIS_KEY);
       if (cached) {
-        this.cachedConfig = cached;
-        return cached;
+        this.cachedConfig = withProfitRatios(cached);
+        return this.cachedConfig;
       }
     } catch (err) {
       // Redis error, fall through to memory/defaults
@@ -87,7 +103,8 @@ class FuturesTimeLimitsService {
   /**
    * Save config to Redis + in-memory
    */
-  async updateConfig(config: FuturesTimeLimitsConfig): Promise<FuturesTimeLimitsConfig> {
+  async updateConfig(input: FuturesTimeLimitsConfig): Promise<FuturesTimeLimitsConfig> {
+    const config = withProfitRatios(input);
     // Save to Redis (no TTL - persistent until changed)
     try {
       await redisSetJSON(REDIS_KEY, config);
@@ -149,6 +166,18 @@ class FuturesTimeLimitsService {
     }
 
     return limit.minAmount;
+  }
+
+  // ─── Get PNL % for Duration ─────────────────────────────────────────────
+
+  /**
+   * PNL % a trade of this duration gets. It applies whether or not the
+   * time-limit restrictions (`enabled`) are switched on.
+   */
+  async getProfitRatioForDurationAsync(duration: number): Promise<number> {
+    const config = await this.getConfigAsync();
+    const limit = config.limits.find((l) => l.duration === duration);
+    return limit?.profitRatio ?? getDefaultProfitRatio(duration);
   }
 
   // ─── Check if Duration is Active ────────────────────────────────────────
@@ -226,7 +255,7 @@ class FuturesTimeLimitsService {
     try {
       const config = await redisGetJSON<FuturesTimeLimitsConfig>(REDIS_KEY);
       if (config) {
-        this.cachedConfig = config;
+        this.cachedConfig = withProfitRatios(config);
         console.log("[FuturesTimeLimits] Loaded config from Redis");
       } else {
         console.log("[FuturesTimeLimits] No saved config, using defaults");

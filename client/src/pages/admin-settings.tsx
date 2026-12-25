@@ -15,6 +15,7 @@ import { useCopyToClipboard } from '@/hooks/use-copy-to-clipboard';
 import AdminLayout from './admin-layout';
 import { ACCENT_THEMES, ACCENT_THEME_KEYS, DEFAULT_ACCENT_THEME, type AccentThemeKey } from '@shared/accent-themes';
 import { NAV_ITEMS } from '@/config/nav-items';
+import { getDefaultProfitRatio, isValidProfitRatio, PROFIT_RATIO_MIN, PROFIT_RATIO_MAX } from '@shared/futures-pnl';
 
 interface User {
   id: string;
@@ -42,6 +43,7 @@ interface TimeLimit {
   duration: number;
   minAmount: number;
   isActive: boolean;
+  profitRatio: number; // PNL % users get for this duration
 }
 
 interface TimeLimitsConfig {
@@ -86,8 +88,8 @@ export default function AdminSettings() {
   const [timeLimits, setTimeLimits] = useState<TimeLimitsConfig | null>(null);
   const [timeLimitsLoading, setTimeLimitsLoading] = useState(true);
   const [editingLimit, setEditingLimit] = useState<number | null>(null);
-  const [editLimitForm, setEditLimitForm] = useState({ minAmount: '' });
-  const [newLimitForm, setNewLimitForm] = useState({ duration: '', minAmount: '' });
+  const [editLimitForm, setEditLimitForm] = useState({ minAmount: '', profitRatio: '' });
+  const [newLimitForm, setNewLimitForm] = useState({ duration: '', minAmount: '', profitRatio: '' });
   const [showAddLimit, setShowAddLimit] = useState(false);
   const [timeLimitsSaving, setTimeLimitsSaving] = useState(false);
 
@@ -656,13 +658,18 @@ export default function AdminSettings() {
 
   const startEditingLimit = (limit: TimeLimit) => {
     setEditingLimit(limit.duration);
-    setEditLimitForm({ minAmount: limit.minAmount.toString() });
+    setEditLimitForm({
+      minAmount: limit.minAmount.toString(),
+      profitRatio: (limit.profitRatio ?? getDefaultProfitRatio(limit.duration)).toString(),
+    });
   };
 
   const cancelEditingLimit = () => {
     setEditingLimit(null);
-    setEditLimitForm({ minAmount: '' });
+    setEditLimitForm({ minAmount: '', profitRatio: '' });
   };
+
+  const profitRatioError = `PNL % must be a whole number from ${PROFIT_RATIO_MIN} to ${PROFIT_RATIO_MAX}`;
 
   const saveLimitEdit = (duration: number) => {
     if (!timeLimits) return;
@@ -671,16 +678,21 @@ export default function AdminSettings() {
       setError('Invalid minimum amount');
       return;
     }
+    const profitRatio = Number(editLimitForm.profitRatio);
+    if (!isValidProfitRatio(profitRatio)) {
+      setError(profitRatioError);
+      return;
+    }
     const updated = {
       ...timeLimits,
       limits: timeLimits.limits.map(l =>
-        l.duration === duration ? { ...l, minAmount } : l
+        l.duration === duration ? { ...l, minAmount, profitRatio } : l
       )
     };
     setTimeLimits(updated);
     saveTimeLimits(updated);
     setEditingLimit(null);
-    setEditLimitForm({ minAmount: '' });
+    setEditLimitForm({ minAmount: '', profitRatio: '' });
   };
 
   const updateDefaultMinAmount = (value: string) => {
@@ -700,6 +712,7 @@ export default function AdminSettings() {
     if (!timeLimits) return;
     const duration = parseInt(newLimitForm.duration);
     const minAmount = parseFloat(newLimitForm.minAmount);
+    const profitRatio = Number(newLimitForm.profitRatio);
 
     if (isNaN(duration) || duration <= 0) {
       setError('Duration must be a positive integer');
@@ -709,6 +722,10 @@ export default function AdminSettings() {
       setError('Invalid minimum amount');
       return;
     }
+    if (!isValidProfitRatio(profitRatio)) {
+      setError(profitRatioError);
+      return;
+    }
     if (timeLimits.limits.some(l => l.duration === duration)) {
       setError('Duration already exists');
       return;
@@ -716,11 +733,11 @@ export default function AdminSettings() {
 
     const updated = {
       ...timeLimits,
-      limits: [...timeLimits.limits, { duration, minAmount, isActive: true }].sort((a, b) => a.duration - b.duration)
+      limits: [...timeLimits.limits, { duration, minAmount, isActive: true, profitRatio }].sort((a, b) => a.duration - b.duration)
     };
     setTimeLimits(updated);
     saveTimeLimits(updated);
-    setNewLimitForm({ duration: '', minAmount: '' });
+    setNewLimitForm({ duration: '', minAmount: '', profitRatio: '' });
     setShowAddLimit(false);
   };
 
@@ -1419,7 +1436,7 @@ export default function AdminSettings() {
               </div>
               <div>
                 <h2 className="font-semibold text-foreground text-sm">Futures Time Limits</h2>
-                <p className="text-xs text-muted-foreground mt-0.5">Configure minimum trade amounts based on time duration</p>
+                <p className="text-xs text-muted-foreground mt-0.5">Set the minimum amount and the PNL % users get for each duration</p>
               </div>
             </div>
             {timeLimits && (
@@ -1479,6 +1496,7 @@ export default function AdminSettings() {
                       <tr className="border-b border-border">
                         <th className="text-left py-3 px-3 text-muted-foreground font-medium text-xs uppercase tracking-wider">Duration</th>
                         <th className="text-left py-3 px-3 text-muted-foreground font-medium text-xs uppercase tracking-wider">Min Amount (USDT)</th>
+                        <th className="text-left py-3 px-3 text-muted-foreground font-medium text-xs uppercase tracking-wider">PNL %</th>
                         <th className="text-center py-3 px-3 text-muted-foreground font-medium text-xs uppercase tracking-wider">Active</th>
                         <th className="text-right py-3 px-3 text-muted-foreground font-medium text-xs uppercase tracking-wider">Actions</th>
                       </tr>
@@ -1497,12 +1515,27 @@ export default function AdminSettings() {
                                 step="1"
                                 min="0"
                                 value={editLimitForm.minAmount}
-                                onChange={(e) => setEditLimitForm({ minAmount: e.target.value })}
+                                onChange={(e) => setEditLimitForm({ ...editLimitForm, minAmount: e.target.value })}
                                 className="rounded-lg h-8 w-24 text-sm"
                                 autoFocus
                               />
                             ) : (
                               <span className="text-primary font-semibold">${limit.minAmount}</span>
+                            )}
+                          </td>
+                          <td className="py-3 px-3">
+                            {editingLimit === limit.duration ? (
+                              <Input
+                                type="number"
+                                step="1"
+                                min={PROFIT_RATIO_MIN}
+                                max={PROFIT_RATIO_MAX}
+                                value={editLimitForm.profitRatio}
+                                onChange={(e) => setEditLimitForm({ ...editLimitForm, profitRatio: e.target.value })}
+                                className="rounded-lg h-8 w-20 text-sm"
+                              />
+                            ) : (
+                              <span className="text-success font-semibold">{limit.profitRatio ?? getDefaultProfitRatio(limit.duration)}%</span>
                             )}
                           </td>
                           <td className="py-3 px-3 text-center">
@@ -1596,11 +1629,24 @@ export default function AdminSettings() {
                           placeholder="e.g., 100"
                         />
                       </div>
+                      <div className="flex-1">
+                        <Label className="text-xs text-muted-foreground mb-1.5 block">PNL %</Label>
+                        <Input
+                          type="number"
+                          step="1"
+                          min={PROFIT_RATIO_MIN}
+                          max={PROFIT_RATIO_MAX}
+                          value={newLimitForm.profitRatio}
+                          onChange={(e) => setNewLimitForm({ ...newLimitForm, profitRatio: e.target.value })}
+                          className="rounded-lg h-9 text-sm"
+                          placeholder="e.g., 20"
+                        />
+                      </div>
                       <div className="flex items-end gap-2">
                         <Button
                           size="sm"
                           onClick={addCustomLimit}
-                          disabled={!newLimitForm.duration || !newLimitForm.minAmount || timeLimitsSaving}
+                          disabled={!newLimitForm.duration || !newLimitForm.minAmount || !newLimitForm.profitRatio || timeLimitsSaving}
                           className="rounded-lg h-9"
                         >
                           Add
@@ -1608,7 +1654,7 @@ export default function AdminSettings() {
                         <Button
                           size="sm"
                           variant="outline"
-                          onClick={() => { setShowAddLimit(false); setNewLimitForm({ duration: '', minAmount: '' }); }}
+                          onClick={() => { setShowAddLimit(false); setNewLimitForm({ duration: '', minAmount: '', profitRatio: '' }); }}
                           className="rounded-lg h-9 w-9 p-0"
                         >
                           <X className="w-4 h-4" />
