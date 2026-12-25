@@ -128,9 +128,6 @@ export default function AdminSettings() {
   const [walletConnectSettingsSaving, setWalletConnectSettingsSaving] = useState(false);
   const [walletConnectSettingsMessage, setWalletConnectSettingsMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
-  // Standard durations that cannot be removed (only toggled)
-  const standardDurations = [60, 120, 180, 240, 360, 480, 600];
-
   const refreshDepositAddresses = async () => {
     try {
       const { data: { session } } = await supabase.auth.getSession();
@@ -741,12 +738,15 @@ export default function AdminSettings() {
     setShowAddLimit(false);
   };
 
+  // A deleted duration is no longer offered to users (Active only hides it
+  // temporarily). It can be added back with "Add Duration".
   const removeLimit = (duration: number) => {
     if (!timeLimits) return;
-    if (standardDurations.includes(duration)) {
-      setError('Cannot remove standard durations. You can only toggle them.');
+    if (timeLimits.limits.length <= 1) {
+      setError('At least one duration must remain.');
       return;
     }
+    if (!confirm(`Delete the ${duration}s duration? Users will no longer see it.`)) return;
     const updated = {
       ...timeLimits,
       limits: timeLimits.limits.filter(l => l.duration !== duration)
@@ -1581,16 +1581,17 @@ export default function AdminSettings() {
                                   >
                                     <Edit className="w-3.5 h-3.5" />
                                   </Button>
-                                  {!standardDurations.includes(limit.duration) && (
-                                    <Button
-                                      size="sm"
-                                      variant="ghost"
-                                      onClick={() => removeLimit(limit.duration)}
-                                      className="rounded-lg h-7 w-7 p-0 text-danger hover:bg-danger/10"
-                                    >
-                                      <Trash2 className="w-3.5 h-3.5" />
-                                    </Button>
-                                  )}
+                                  <Button
+                                    size="sm"
+                                    variant="ghost"
+                                    onClick={() => removeLimit(limit.duration)}
+                                    disabled={timeLimitsSaving || timeLimits.limits.length <= 1}
+                                    title="Delete duration"
+                                    aria-label={`Delete ${limit.duration}s duration`}
+                                    className="rounded-lg h-7 w-7 p-0 text-danger hover:bg-danger/10"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </Button>
                                 </>
                               )}
                             </div>
@@ -1668,7 +1669,7 @@ export default function AdminSettings() {
                     className="inline-flex items-center justify-center rounded-lg text-xs font-medium border border-dashed border-border bg-transparent text-muted-foreground hover:bg-muted hover:text-foreground hover:border-foreground/30 h-10 px-4 transition-colors w-full"
                   >
                     <Plus className="h-4 w-4 mr-2" />
-                    Add Custom Duration
+                    Add Duration
                   </button>
                 )}
 

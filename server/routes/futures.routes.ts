@@ -347,13 +347,20 @@ export default function registerFuturesRoutes(app: Express) {
         return res.status(400).json({ message: "Invalid side. Must be long or short" });
       }
 
-      const validDurations = [60, 120, 180, 240, 360, 480, 600];
-      if (!validDurations.includes(parseInt(duration))) {
-        return res.status(400).json({ message: "Invalid duration" });
-      }
-
       const parsedAmount = parseFloat(amount);
       const parsedDuration = parseInt(duration);
+
+      // Only durations in the admin list (Settings → Futures Time Limits) can
+      // be traded. A duration the admin deleted is gone, whether or not the
+      // time-limit restrictions are switched on.
+      // IMPORTANT: Use async getConfigAsync() to ensure we get the latest config from Redis
+      const timeLimitsConfig = await futuresTimeLimitsService.getConfigAsync();
+      if (!timeLimitsConfig.limits.some((l) => l.duration === parsedDuration)) {
+        return res.status(400).json({
+          message: "This duration is no longer available. Pick another one.",
+          code: 'DURATION_NOT_OFFERED',
+        });
+      }
 
       // The PNL % comes from the admin config, never from the client. The
       // client sends the % it showed the user; if the admin changed it since,
@@ -368,9 +375,6 @@ export default function registerFuturesRoutes(app: Express) {
       }
 
       // Check time-based minimum amount
-      // IMPORTANT: Use async getConfigAsync() to ensure we get the latest config from Redis
-      const timeLimitsConfig = await futuresTimeLimitsService.getConfigAsync();
-
       if (timeLimitsConfig.enabled) {
         // Check if duration is active (use async method to get latest config)
         const isDurationActive = await futuresTimeLimitsService.isDurationActiveAsync(parsedDuration);

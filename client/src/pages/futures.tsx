@@ -59,8 +59,9 @@ interface TimeLimitsResponse {
   enabled: boolean;
 }
 
-// PNL % per duration comes from the admin config (/api/futures-time-limits).
-const durationOptions = [
+// The durations, their PNL % and minimums come from the admin config
+// (/api/futures-time-limits). This list is only used until that loads.
+const DEFAULT_DURATION_OPTIONS = [
   { value: 60, label: '60 Sec' },
   { value: 120, label: '120 Sec' },
   { value: 180, label: '180 Sec' },
@@ -127,11 +128,28 @@ export default function FuturesPage() {
 
   const effectiveMinAmount = getEffectiveMinimum(duration);
 
+  // Durations the admin deleted are not in the config and are not offered.
+  const durationOptions = timeLimitsConfig
+    ? [...timeLimitsConfig.limits]
+        .sort((a, b) => a.duration - b.duration)
+        .map(l => ({ value: l.duration, label: `${l.duration} Sec` }))
+    : DEFAULT_DURATION_OPTIONS;
+
   const isDurationActive = (durationValue: number) => {
-    if (!timeLimitsConfig?.enabled) return true;
+    if (!timeLimitsConfig) return true;
     const limitForDuration = timeLimitsConfig.limits.find(l => l.duration === durationValue);
-    return limitForDuration?.isActive ?? true;
+    if (!limitForDuration) return false;
+    return timeLimitsConfig.enabled ? limitForDuration.isActive : true;
   };
+
+  // If the selected duration was deleted, move to the first one still offered.
+  useEffect(() => {
+    if (!timeLimitsConfig || timeLimitsConfig.limits.length === 0) return;
+    if (timeLimitsConfig.limits.some(l => l.duration === duration)) return;
+    const sorted = [...timeLimitsConfig.limits].sort((a, b) => a.duration - b.duration);
+    const next = sorted.find(l => !timeLimitsConfig.enabled || l.isActive) ?? sorted[0];
+    setDuration(next.duration);
+  }, [timeLimitsConfig, duration]);
 
   // Helper: determine if a completed trade was a win
   const isTradeWin = (trade: FuturesTrade) => {
@@ -320,8 +338,8 @@ export default function FuturesPage() {
 
       if (!response.ok) {
         const errorData = await response.json();
-        // Admin changed the PNL % since this page loaded: show the new one.
-        if (errorData.code === 'PROFIT_RATIO_CHANGED') fetchTimeLimits();
+        // Admin changed the durations or PNL % since this page loaded: show the new ones.
+        if (['PROFIT_RATIO_CHANGED', 'DURATION_NOT_OFFERED', 'DURATION_DISABLED'].includes(errorData.code)) fetchTimeLimits();
         throw new Error(errorData.message || 'Failed to submit trade');
       }
 
